@@ -3,7 +3,7 @@
 use crate::encode::{self, Gpu, audio_out};
 use crate::errors::{friendly_error, http403, login_re, outdated_re};
 use crate::media::{AudioRule, Track, audio_tracks, is_audio_only, official_subs, pick_audio, pick_subs, select_video, video_formats};
-use crate::net::net_args;
+use crate::net::{net_args, with_firefox};
 use crate::preview::{INFO_CACHE_TTL, ThumbFetch, preview_data};
 use crate::procs;
 use crate::util::{Trim, base_lang, iso3, move_file, num_str, quality_tag, stem_suffix, trim_duration, trim_in, trim_out, trim_tag, unique_path};
@@ -71,11 +71,13 @@ pub(crate) struct Task {
     srt_saved: Vec<String>,
     /// повтор со входом из браузера (cookies от расширения)
     browser: bool,
+    /// вход из Firefox (запасной путь, когда сайт просит вход)
+    firefox: bool,
 }
 
 impl Task {
     pub fn new(index: usize, url: String, folder: String, prefix: String, trim: Option<Trim>, audio: Option<AudioRule>) -> Task {
-        Task { index, url, folder, prefix, trim, audio, tmp: None, info_path: None, audio_mode: false, srt_saved: vec![], browser: false }
+        Task { index, url, folder, prefix, trim, audio, tmp: None, info_path: None, audio_mode: false, srt_saved: vec![], browser: false, firefox: false }
     }
     fn tmp(&self) -> &Path { self.tmp.as_ref().map(|t| t.path()).expect("task tmp") }
     fn cleanup(&mut self) { self.tmp = None; }
@@ -313,7 +315,9 @@ impl Job {
 
     fn net(&self, task: &Task) -> R<Vec<String>> {
         let bc = if task.browser { self.sh.cookies.for_url(&task.url) } else { None };
-        net_args(&self.opts, Some(task.tmp()), bc.as_deref())
+        let ff;
+        let opts = if task.firefox { ff = with_firefox(&self.opts); &ff } else { &self.opts };
+        net_args(opts, Some(task.tmp()), bc.as_deref())
             .map_err(|_| JobError::Download { msg: self.t("py.err.cookieNoFile", &[]), raw: "cookies file missing".into() })
     }
 
@@ -433,22 +437,34 @@ impl Job {
     fn drop_cache(&self, url: &str) { self.sh.info_cache.lock().unwrap().remove(url); }
 
     fn attempt(&self, task: &mut Task) -> R<Prep> {
-        match self.attempt_inner(task) {
-            Err(JobError::Download { msg, raw }) => {
-                // сайт требует вход, а в параметрах он не настроен — пробуем cookies, присланные расширением
-                if task.browser || self.opts.cookies != "off" || !login_re().is_match(&raw)
-                    || self.sh.cookies.for_url(&task.url).is_none()
-                {
-                    return Err(JobError::Download { msg, raw });
-                }
-                self.log(self.t("py.browserLogin", &[]), LogLevel::Normal);
-                task.cleanup();
-                task.browser = true;
-                self.drop_cache(&task.url);
-                self.attempt_inner(task)
-            }
-            r => r,
+        let mut r = self.attempt_inner(task);
+        // сайт требует вход (или YouTube — «вы не робот»), а в параметрах вход не настроен:
+        // сначала cookies, присланные расширением, потом — вход из Firefox, если он есть
+        if self.opts.cookies != "off" {
+            return r;
         }
+        let first = match &r { Err(JobError::Download { msg, raw }) => (msg.clone(), raw.clone()), _ => return r };
+        if !task.browser && login_re().is_match(&first.1) && self.sh.cookies.for_url(&task.url).is_some() {
+            self.log(self.t("py.browserLogin", &[]), LogLevel::Normal);
+            task.cleanup();
+            task.browser = true;
+            self.drop_cache(&task.url);
+            r = self.attempt_inner(task);
+        }
+        let still_login = matches!(&r, Err(JobError::Download { raw, .. }) if login_re().is_match(raw));
+        if still_login && !task.firefox && crate::net::firefox_available() {
+            self.log(self.t("py.browserLogin", &[]), LogLevel::Normal);
+            task.cleanup();
+            task.browser = false;
+            task.firefox = true;
+            self.drop_cache(&task.url);
+            r = self.attempt_inner(task);
+            // Firefox не помог (нет cookies, база занята…) — показываем исходную ошибку, она понятнее
+            if matches!(&r, Err(JobError::Download { raw, .. }) if !login_re().is_match(raw)) {
+                return Err(JobError::Download { msg: first.0, raw: first.1 });
+            }
+        }
+        r
     }
 
     fn attempt_inner(&self, task: &mut Task) -> R<Prep> {
@@ -570,11 +586,14 @@ impl Job {
         // данные уже получены для превью — используем их: меньше запросов к сайту (TikTok за частые даёт 403)
         let cached = {
             let c = self.sh.info_cache.lock().unwrap();
-            c.get(&task.url).filter(|e| e.at.elapsed() < INFO_CACHE_TTL).map(|e| (e.json.clone(), e.browser))
+            c.get(&task.url).filter(|e| e.at.elapsed() < INFO_CACHE_TTL).map(|e| (e.json.clone(), e.browser, e.firefox))
         };
-        if let Some((json, browser)) = cached {
+        if let Some((json, browser, firefox)) = cached {
             if browser {
                 task.browser = true; // превью получено со входом из браузера — и качаем так же
+            }
+            if firefox {
+                task.firefox = true;
             }
             std::fs::write(&path, &json)?;
             task.info_path = Some(path);

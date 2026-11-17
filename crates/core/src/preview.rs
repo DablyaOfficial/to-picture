@@ -19,6 +19,8 @@ pub struct CacheEntry {
     pub at: Instant,
     pub json: Vec<u8>,
     pub browser: bool,
+    /// получено со входом из Firefox (запасной путь)
+    pub firefox: bool,
 }
 
 /// Домен понятнее внутренних имён yt-dlp («TwitchClips»): vk.com, clips.twitch.tv.
@@ -213,6 +215,19 @@ pub(crate) fn preview(sh: &Shared, url: &str) -> PreviewResult {
             browser = r.code == Some(0);
         }
     }
+    // вход от расширения не помог или его нет — пробуем вход из Firefox (--cookies-from-browser firefox)
+    let mut firefox = false;
+    if r.code != Some(0) && s.cookies == "off" && login_re().is_match(&String::from_utf8_lossy(&r.stderr))
+        && crate::net::firefox_available()
+    {
+        let net = net_args(&crate::net::with_firefox(&s), Some(tmp.path()), None).unwrap_or_default();
+        match run(cmd(net)) {
+            Ok(r2) if r2.code == Some(0) => { r = r2; firefox = true; browser = false; }
+            // та же ошибка входа — показываем её; другая (нет cookies Firefox и т. п.) — исходную
+            Ok(r2) if login_re().is_match(&String::from_utf8_lossy(&r2.stderr)) => r = r2,
+            _ => {}
+        }
+    }
     drop(tmp);
     if r.code != Some(0) {
         let e = last_error(&r.stderr);
@@ -226,7 +241,7 @@ pub(crate) fn preview(sh: &Shared, url: &str) -> PreviewResult {
     if jstr(&info, "_type") == Some("playlist") {
         return playlist_data(&info, url, &lang, Some(&fx));
     }
-    sh.info_cache.lock().unwrap().insert(url.to_string(), CacheEntry { at: Instant::now(), json: r.stdout, browser });
+    sh.info_cache.lock().unwrap().insert(url.to_string(), CacheEntry { at: Instant::now(), json: r.stdout, browser, firefox });
     // публикация без видео и звука (например, пост с картинками) — говорим сразу, а не при скачивании
     let no_formats = info.get("formats").and_then(Value::as_array).is_none_or(|a| a.is_empty());
     if no_formats && jstr(&info, "url").is_none() {
