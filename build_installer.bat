@@ -30,6 +30,8 @@ mkdir "%PORT%\To Picture"
 copy /y "installer\payload\To Picture.exe" "%PORT%\To Picture\" >nul
 xcopy /e /i /q /y "installer\payload\bin" "%PORT%\To Picture\bin" >nul
 copy /y "installer\portable.txt" "%PORT%\To Picture\" >nul
+copy /y "LICENSE" "%PORT%\To Picture\LICENSE.txt" >nul || goto :fail
+copy /y "THIRD-PARTY-NOTICES.md" "%PORT%\To Picture\" >nul || goto :fail
 xcopy /e /i /q /y "extension" "%PORT%\To Picture\extension" >nul
 if exist "installer\output\ToPicture-Portable.zip" del "installer\output\ToPicture-Portable.zip"
 powershell -NoProfile -Command "Compress-Archive -Path '%PORT%\To Picture' -DestinationPath '%~dp0installer\output\ToPicture-Portable.zip' -CompressionLevel Optimal" || goto :fail

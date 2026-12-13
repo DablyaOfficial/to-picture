@@ -32,11 +32,14 @@ function siteOf(url) {
   } catch { return ''; }
 }
 
-async function cookiesFor(urls) {
-  const seen = new Set(), out = [];
-  for (const site of new Set(urls.map(siteOf).filter(Boolean))) {
+// только cookies сайта, на который ведёт ссылка: страница, с которой её отправили, программе не нужна
+async function cookiesFor(url) {
+  const seen = new Set(), out = [], site = siteOf(url);
+  if (!site) return out;
+  // domain — сайт и его поддомены; url — ещё и родительский домен: на music.youtube.com вход хранится у .youtube.com
+  for (const q of [{ domain: site }, { url }]) {
     let list = [];
-    try { list = await chrome.cookies.getAll({ domain: site }); } catch {}
+    try { list = await chrome.cookies.getAll(q); } catch {}
     for (const c of list) {
       const id = `${c.domain}|${c.path}|${c.name}`;
       if (seen.has(id)) continue;
@@ -63,7 +66,7 @@ function flash(tab, kind, text) {
 
 async function send(url, tab) {
   if (!/^https?:\/\//i.test(url || '')) return flash(tab, 'bad', msg('notVideoPage'));
-  const cookies = await cookiesFor([url, tab && tab.url].filter(Boolean));
+  const cookies = await cookiesFor(url);
   const message = { type: 'add', url, title: (tab && tab.url === url && tab.title) || '', cookies };
   chrome.runtime.sendNativeMessage(HOST, message, (resp) => {
     const err = chrome.runtime.lastError;

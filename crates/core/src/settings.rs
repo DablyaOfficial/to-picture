@@ -133,9 +133,8 @@ impl Settings {
 
     pub fn save(&self) {
         let p = paths::config_file();
-        if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
         if let Ok(text) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(p, text);
+            let _ = crate::util::write_atomic(&p, text.as_bytes());
         }
     }
 }
@@ -167,6 +166,5 @@ pub fn load_state() -> Map<String, Value> {
 
 pub fn save_state(data: &Map<String, Value>) {
     let p = paths::state_file();
-    if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
-    if let Ok(text) = serde_json::to_string_pretty(data) { let _ = std::fs::write(p, text); }
+    if let Ok(text) = serde_json::to_string_pretty(data) { let _ = crate::util::write_atomic(&p, text.as_bytes()); }
 }

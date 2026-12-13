@@ -43,7 +43,7 @@
  "tm.dub": "吹き替え",
  "tm.autodub": "YouTube 自動吹き替え",
  "tm.all": "すべての音声（{n}）",
- "tm.allHint": "ファイルがかなり大きくなります",
+ "tm.allHint": "サイズ大",
  "tm.foot": "チェックした音声は別々のトラックとして埋め込まれます",
  "tm.originalHint": "オリジナル",
  "tm.autoHint": "自動吹き替え",

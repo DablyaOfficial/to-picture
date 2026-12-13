@@ -30,7 +30,8 @@ pub fn save(path: &Path, m: &HashMap<String, String>) {
 /// Есть ли в cookies.txt хоть одна ещё не истёкшая запись (0 — cookie сеанса, считаем живой).
 fn has_live_cookie(netscape: &str) -> bool {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    netscape.lines().filter(|l| !l.starts_with('#') && !l.trim().is_empty()).any(|l| {
+    // «#HttpOnly_» — не комментарий, а пометка cookie; вход на сайт обычно хранится именно в таких
+    netscape.lines().filter(|l| (!l.starts_with('#') || l.starts_with("#HttpOnly_")) && !l.trim().is_empty()).any(|l| {
         let exp: u64 = l.split('\t').nth(4).and_then(|e| e.trim().parse().ok()).unwrap_or(0);
         exp == 0 || exp > now
     })
@@ -79,6 +80,13 @@ mod tests {
         let raw = std::fs::read(&p).unwrap();
         assert!(!String::from_utf8_lossy(&raw).contains("secret"), "файл должен быть зашифрован");
         assert_eq!(load(&p), m);
+    }
+
+    #[test]
+    fn http_only_counts() {
+        assert!(has_live_cookie("# Netscape HTTP Cookie File\n#HttpOnly_.x.com\tTRUE\t/\tTRUE\t0\tSID\ta\n"));
+        assert!(!has_live_cookie("#HttpOnly_.x.com\tTRUE\t/\tTRUE\t5\tSID\ta\n"));
+        assert!(!has_live_cookie("# Netscape HTTP Cookie File\n"));
     }
 
     #[test]

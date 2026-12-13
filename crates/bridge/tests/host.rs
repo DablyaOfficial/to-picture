@@ -8,21 +8,23 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use topicture_bridge as bridge;
 
-const DATA: &str = r"C:\Users\IUDANOV\AppData\Local\Temp\claude\8eeae023258e12cf\fc74b9c7-7e8e-47a8-a548-820b4c9d19bc\scratchpad\bridge";
+/// Своя папка данных на каждый запуск тестов, чтобы не трогать настоящую.
+static DATA: std::sync::LazyLock<PathBuf> =
+    std::sync::LazyLock::new(|| std::env::temp_dir().join(format!("topicture-bridge-test-{}", std::process::id())));
 
 fn setup() -> PathBuf {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let _ = std::fs::remove_dir_all(DATA);
-        std::fs::create_dir_all(DATA).unwrap();
+        let _ = std::fs::remove_dir_all(&*DATA);
+        std::fs::create_dir_all(&*DATA).unwrap();
         // SAFETY: один раз, до того как тесты начнут читать окружение.
         unsafe {
-            std::env::set_var("TOPICTURE_DATA", DATA);
+            std::env::set_var("TOPICTURE_DATA", &*DATA);
             // корень репозитория: там есть папка extension
             std::env::set_var("TOPICTURE_INSTALL", concat!(env!("CARGO_MANIFEST_DIR"), r"\..\.."));
         }
     });
-    PathBuf::from(DATA)
+    DATA.clone()
 }
 
 /// Тесты делят state.json и папку данных — по очереди.

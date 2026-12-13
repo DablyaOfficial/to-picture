@@ -43,7 +43,7 @@
  "tm.dub": "Dublaj",
  "tm.autodub": "YouTube otomatik dublajı",
  "tm.all": "Tüm parçalar ({n})",
- "tm.allHint": "dosya çok daha büyük olur",
+ "tm.allHint": "dosya büyür",
  "tm.foot": "İşaretlenen sesler dosyaya ayrı parçalar olarak eklenir",
  "tm.originalHint": "orijinal",
  "tm.autoHint": "otomatik dublaj",

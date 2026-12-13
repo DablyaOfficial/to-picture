@@ -102,6 +102,6 @@ build_installer.bat         :: exe, установщик и portable zip — в 
 
 ## Лицензии
 
-To Picture — [MIT](LICENSE). В комплекте: [ffmpeg](https://ffmpeg.org) (GPL), [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) — подробности и ссылки на исходники в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Кадры на скриншотах — Blender Studio, CC BY 4.0.
+To Picture — [MIT](LICENSE). В комплекте: [ffmpeg](https://ffmpeg.org) (GPL), [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense; сам exe в комплекте — GPL-3.0-or-later) — подробности и ссылки на исходники в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Кадры на скриншотах — Blender Studio, CC BY 4.0.
 
 Скачивайте только то, на что у вас есть права, и соблюдайте условия YouTube.

@@ -2,7 +2,7 @@
 // Вся логика — в Rust (src/app.rs): он считает подписи, видимость строк и раскладку сетки параметров,
 // здесь только вёрстка и передача действий наружу через глобальный S.
 import { T, Win, Tip, Measure } from "theme.slint";
-import { Opt, SelData, TipArea, Chevron, Check, Btn, TBtn, MBtn, Field, MenuRow, MenuSep, MenuBox, Select, TField, CyrKeys } from "widgets.slint";
+import { Opt, SelData, TipArea, Chevron, Check, Btn, TBtn, MBtn, Field, MenuRow, MenuSep, MenuBox, Select, TField, CyrKeys, FocusRing } from "widgets.slint";
 import { ScrollView, Palette } from "std-widgets.slint";
 
 export { T, Win, Tip, Measure, Opt, SelData }
@@ -306,8 +306,15 @@ component CHead inherits Rectangle {
         tip: root.open ? "" : root.sum;
         clicked => { root.toggled(!root.open); }
     }
-    FocusScope {
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.toggled(!root.open); }
+    if hfs.has-focus: FocusRing { }
+    hfs := FocusScope {
         key-pressed(e) => {
+            if e.text == " " || e.text == Key.Return { root.toggled(!root.open); return accept; }
             if e.text == Key.LeftArrow { root.toggled(false); return accept; }
             if e.text == Key.RightArrow { root.toggled(true); return accept; }
             reject
@@ -323,6 +330,15 @@ component CrfSlider inherits Rectangle {
     width: 220px;
     height: 20px;
     property <float> f: (value - 10) / 20;
+    accessible-role: slider;
+    accessible-label: S.t("set.quality");
+    accessible-value: root.value;
+    accessible-value-minimum: 10;
+    accessible-value-maximum: 30;
+    accessible-value-step: 1;
+    accessible-enabled: root.enabled;
+    accessible-action-increment => { root.changed-value(min(30, root.value + 1)); }
+    accessible-action-decrement => { root.changed-value(max(10, root.value - 1)); }
     Rectangle {
         y: (parent.height - 2px) / 2;
         height: 2px;
@@ -344,13 +360,13 @@ component CrfSlider inherits Rectangle {
         height: 14px;
         border-radius: 7px;
         background: root.enabled ? T.surface : T.sunken;
-        border-width: 1px;
-        border-color: !root.enabled ? T.line : ta.has-hover || fs.has-focus ? T.text3 : T.line-strong;
+        border-width: fs.has-focus ? 2px : 1px;
+        border-color: !root.enabled ? T.line : fs.has-focus ? T.focus : ta.has-hover ? T.text3 : T.line-strong;
         Rectangle {
             width: ta.pressed ? 8px : 6px;
             height: self.width;
             border-radius: self.width / 2;
-            background: root.enabled ? T.text : T.text3;
+            background: root.enabled ? T.text : T.disabled;
         }
     }
     function at(x: length) {
@@ -798,6 +814,12 @@ export component AppWindow inherits Window {
         fl.content-y = min(0px, fl.height - fl.content-height);
     }
     public function focus-urls() { ti.focus(); }
+    // поле ссылок при запуске скрывается, окно расширения закрывается — фокус пропадал, а с ним
+    // и горячие клавиши (пауза, запуск); возвращаем его окну
+    property <bool> list-mode: S.list-mode;
+    changed list-mode => { if self.list-mode && !main-btn.focused { keys.focus(); } }
+    property <bool> ext-show: S.ext-show;
+    changed ext-show => { if !self.ext-show { keys.focus(); } }
     // демо: открыть меню без щелчка (для снимков окна)
     public function demo-popup(k: string) {
         root.ax = 330px;
@@ -817,7 +839,7 @@ export component AppWindow inherits Window {
 
     keys := FocusScope {
         capture-key-pressed(e) => {
-            if e.text == Key.Return && e.modifiers.control {
+            if e.text == Key.Return && e.modifiers.control && !S.ext-show {
                 S.key-start();
                 return accept;
             }
@@ -897,6 +919,8 @@ export component AppWindow inherits Window {
                                         app-pop.show();
                                     }
                                     HorizontalLayout {
+                                        y: (parent.height - self.height) / 2;
+                                        height: 3px;
                                         alignment: center;
                                         spacing: 3px;
                                         for i in 3: Rectangle {
@@ -985,6 +1009,7 @@ export component AppWindow inherits Window {
                                             color: T.text;
                                             selection-background-color: T.dark ? #4D6E99 : #B8D2F0;
                                             selection-foreground-color: T.text;
+                                            accessible-label: S.t("links.title");
                                             text <=> S.urls;
                                             edited => { S.urls-edited(self.text); }
                                             cursor-position-changed(p) => {
@@ -1503,19 +1528,23 @@ export component AppWindow inherits Window {
                             }
                             // 2-5: кодек, разрешение
                             if S.cells[2].show: Lab { row: S.cells[2].row; col: S.cells[2].col; colspan: S.cells[2].span; width: root.cw(S.cells[2]); text: S.t("set.codec"); }
-                            if S.cells[3].show: Select { row: S.cells[3].row; col: S.cells[3].col; colspan: S.cells[3].span; width: root.cw(S.cells[3]); data: S.sel-codec; selected(v) => { S.select("codec", v); } }
+                            if S.cells[3].show: Select { a11y: S.t("set.codec"); row: S.cells[3].row; col: S.cells[3].col; colspan: S.cells[3].span; width: root.cw(S.cells[3]); data: S.sel-codec; selected(v) => { S.select("codec", v); } }
                             if S.cells[4].show: Lab { row: S.cells[4].row; col: S.cells[4].col; colspan: S.cells[4].span; width: root.cw(S.cells[4]); text: S.t("set.resolution"); }
-                            if S.cells[5].show: Select { row: S.cells[5].row; col: S.cells[5].col; colspan: S.cells[5].span; width: root.cw(S.cells[5]); data: S.sel-max-height; selected(v) => { S.select("max_height", v); } }
+                            if S.cells[5].show: Select { a11y: S.t("set.resolution"); row: S.cells[5].row; col: S.cells[5].col; colspan: S.cells[5].span; width: root.cw(S.cells[5]); data: S.sel-max-height; selected(v) => { S.select("max_height", v); } }
                             // 6, 7: качество (CRF)
                             if S.cells[6].show: Lab { row: S.cells[6].row; col: S.cells[6].col; colspan: S.cells[6].span; width: root.cw(S.cells[6]); text: S.t("set.quality"); }
                             if S.cells[7].show: HorizontalLayout {
                                 row: S.cells[7].row; col: S.cells[7].col; colspan: S.cells[7].span; width: root.cw(S.cells[7]);
                                 height: 32px;
                                 spacing: 12px;
-                                CrfSlider {
-                                    value: S.crf;
-                                    enabled: !S.locked;
-                                    changed-value(v) => { S.crf-set(v); }
+                                Rectangle {
+                                    width: 220px;
+                                    CrfSlider {
+                                        y: (parent.height - self.height) / 2;
+                                        value: S.crf;
+                                        enabled: !S.locked;
+                                        changed-value(v) => { S.crf-set(v); }
+                                    }
                                 }
                                 Text {
                                     text: S.crf;
@@ -1542,31 +1571,31 @@ export component AppWindow inherits Window {
                             }
                             // 8-11: скорость, звук
                             if S.cells[8].show: Lab { row: S.cells[8].row; col: S.cells[8].col; colspan: S.cells[8].span; width: root.cw(S.cells[8]); text: S.t("set.speed"); }
-                            if S.cells[9].show: Select { row: S.cells[9].row; col: S.cells[9].col; colspan: S.cells[9].span; width: root.cw(S.cells[9]); data: S.sel-preset; selected(v) => { S.select("preset", v); } }
+                            if S.cells[9].show: Select { a11y: S.t("set.speed"); row: S.cells[9].row; col: S.cells[9].col; colspan: S.cells[9].span; width: root.cw(S.cells[9]); data: S.sel-preset; selected(v) => { S.select("preset", v); } }
                             if S.cells[10].show: Lab { row: S.cells[10].row; col: S.cells[10].col; colspan: S.cells[10].span; width: root.cw(S.cells[10]); text: S.t("set.sound"); }
-                            if S.cells[11].show: Select { row: S.cells[11].row; col: S.cells[11].col; colspan: S.cells[11].span; width: root.cw(S.cells[11]); data: S.sel-audio; selected(v) => { S.select("audio", v); } }
+                            if S.cells[11].show: Select { a11y: S.t("set.sound"); row: S.cells[11].row; col: S.cells[11].col; colspan: S.cells[11].span; width: root.cw(S.cells[11]); data: S.sel-audio; selected(v) => { S.select("audio", v); } }
                             // 12-14: кодировщик
                             if S.cells[12].show: Lab { row: S.cells[12].row; col: S.cells[12].col; colspan: S.cells[12].span; width: root.cw(S.cells[12]); text: S.t("set.encoder"); }
-                            if S.cells[13].show: Select { row: S.cells[13].row; col: S.cells[13].col; colspan: S.cells[13].span; width: root.cw(S.cells[13]); data: S.sel-encoder; selected(v) => { S.select("encoder", v); } }
+                            if S.cells[13].show: Select { a11y: S.t("set.encoder"); row: S.cells[13].row; col: S.cells[13].col; colspan: S.cells[13].span; width: root.cw(S.cells[13]); data: S.sel-encoder; selected(v) => { S.select("encoder", v); } }
                             if S.cells[14].show: Hint2 { row: S.cells[14].row; col: S.cells[14].col; colspan: S.cells[14].span; width: root.cw(S.cells[14]); text: S.enc-hint; }
                             // 15-17: озвучка
                             if S.cells[15].show: Lab { row: S.cells[15].row; col: S.cells[15].col; colspan: S.cells[15].span; width: root.cw(S.cells[15]); text: S.t("set.audio"); }
-                            if S.cells[16].show: Select { row: S.cells[16].row; col: S.cells[16].col; colspan: S.cells[16].span; width: root.cw(S.cells[16]); data: S.sel-audio-lang; selected(v) => { S.select("audio_lang", v); } }
+                            if S.cells[16].show: Select { a11y: S.t("set.audio"); row: S.cells[16].row; col: S.cells[16].col; colspan: S.cells[16].span; width: root.cw(S.cells[16]); data: S.sel-audio-lang; selected(v) => { S.select("audio_lang", v); } }
                             if S.cells[17].show: Hint2 { row: S.cells[17].row; col: S.cells[17].col; colspan: S.cells[17].span; width: root.cw(S.cells[17]); text: S.t("set.audioHint"); }
                             // 18-22: субтитры
                             if S.cells[18].show: Lab { row: S.cells[18].row; col: S.cells[18].col; colspan: S.cells[18].span; width: root.cw(S.cells[18]); text: S.t("set.subs"); }
-                            if S.cells[19].show: Select { row: S.cells[19].row; col: S.cells[19].col; colspan: S.cells[19].span; width: root.cw(S.cells[19]); data: S.sel-subs; selected(v) => { S.select("subs", v); } }
+                            if S.cells[19].show: Select { a11y: S.t("set.subs"); row: S.cells[19].row; col: S.cells[19].col; colspan: S.cells[19].span; width: root.cw(S.cells[19]); data: S.sel-subs; selected(v) => { S.select("subs", v); } }
                             if S.cells[20].show: Lab { row: S.cells[20].row; col: S.cells[20].col; colspan: S.cells[20].span; width: root.cw(S.cells[20]); text: S.t("set.subsLang"); }
-                            if S.cells[21].show: Select { row: S.cells[21].row; col: S.cells[21].col; colspan: S.cells[21].span; width: root.cw(S.cells[21]); data: S.sel-subs-lang; selected(v) => { S.select("subs_lang", v); } }
+                            if S.cells[21].show: Select { a11y: S.t("set.subsLang"); row: S.cells[21].row; col: S.cells[21].col; colspan: S.cells[21].span; width: root.cw(S.cells[21]); data: S.sel-subs-lang; selected(v) => { S.select("subs_lang", v); } }
                             if S.cells[22].show: Hint2 { row: S.cells[22].row; col: S.cells[22].col; colspan: S.cells[22].span; width: root.cw(S.cells[22]); text: S.t("set.subsOffHint"); }
                             // 23-26: имя файла, очередь
                             if S.cells[23].show: Lab { row: S.cells[23].row; col: S.cells[23].col; colspan: S.cells[23].span; width: root.cw(S.cells[23]); text: S.t("set.name"); }
-                            if S.cells[24].show: Select { row: S.cells[24].row; col: S.cells[24].col; colspan: S.cells[24].span; width: root.cw(S.cells[24]); data: S.sel-name-tpl; selected(v) => { S.select("name_tpl", v); } }
+                            if S.cells[24].show: Select { a11y: S.t("set.name"); row: S.cells[24].row; col: S.cells[24].col; colspan: S.cells[24].span; width: root.cw(S.cells[24]); data: S.sel-name-tpl; selected(v) => { S.select("name_tpl", v); } }
                             if S.cells[25].show: Lab { row: S.cells[25].row; col: S.cells[25].col; colspan: S.cells[25].span; width: root.cw(S.cells[25]); text: S.t("set.queue"); }
-                            if S.cells[26].show: Select { row: S.cells[26].row; col: S.cells[26].col; colspan: S.cells[26].span; width: root.cw(S.cells[26]); data: S.sel-parallel; selected(v) => { S.select("parallel", v); } }
+                            if S.cells[26].show: Select { a11y: S.t("set.queue"); row: S.cells[26].row; col: S.cells[26].col; colspan: S.cells[26].span; width: root.cw(S.cells[26]); data: S.sel-parallel; selected(v) => { S.select("parallel", v); } }
                             // 27-29: SponsorBlock
                             if S.cells[27].show: Lab { row: S.cells[27].row; col: S.cells[27].col; colspan: S.cells[27].span; width: root.cw(S.cells[27]); text: S.t("set.sponsor"); }
-                            if S.cells[28].show: Select { row: S.cells[28].row; col: S.cells[28].col; colspan: S.cells[28].span; width: root.cw(S.cells[28]); data: S.sel-sponsorblock; selected(v) => { S.select("sponsorblock", v); } }
+                            if S.cells[28].show: Select { a11y: S.t("set.sponsor"); row: S.cells[28].row; col: S.cells[28].col; colspan: S.cells[28].span; width: root.cw(S.cells[28]); data: S.sel-sponsorblock; selected(v) => { S.select("sponsorblock", v); } }
                             if S.cells[29].show: Hint2 { row: S.cells[29].row; col: S.cells[29].col; colspan: S.cells[29].span; width: root.cw(S.cells[29]); text: S.t("set.sponsorHint"); }
                             // 30: «Вход и сеть»
                             if S.cells[30].show: Text {
@@ -1579,7 +1608,7 @@ export component AppWindow inherits Window {
                             }
                             // 31-35: cookies
                             if S.cells[31].show: Lab { row: S.cells[31].row; col: S.cells[31].col; colspan: S.cells[31].span; width: root.cw(S.cells[31]); text: S.t("set.cookies"); }
-                            if S.cells[32].show: Select { row: S.cells[32].row; col: S.cells[32].col; colspan: S.cells[32].span; width: root.cw(S.cells[32]); data: S.sel-cookies; selected(v) => { S.select("cookies", v); } }
+                            if S.cells[32].show: Select { a11y: S.t("set.cookies"); row: S.cells[32].row; col: S.cells[32].col; colspan: S.cells[32].span; width: root.cw(S.cells[32]); data: S.sel-cookies; selected(v) => { S.select("cookies", v); } }
                             if S.cells[33].show: Hint2 { row: S.cells[33].row; col: S.cells[33].col; colspan: S.cells[33].span; width: root.cw(S.cells[33]); text: S.ck-hint; }
                             if S.cells[34].show: Lab { row: S.cells[34].row; col: S.cells[34].col; colspan: S.cells[34].span; width: root.cw(S.cells[34]); text: ""; }
                             if S.cells[35].show: HorizontalLayout {
@@ -1606,6 +1635,7 @@ export component AppWindow inherits Window {
                                 row: S.cells[37].row; col: S.cells[37].col; colspan: S.cells[37].span; width: root.cw(S.cells[37]);
                                 mono: true;
                                 placeholder: "socks5://127.0.0.1:1080";
+                                a11y: S.t("set.proxy");
                                 enabled: !S.locked;
                                 text <=> S.proxy;
                                 edited(t) => { S.proxy-edited(t); }
@@ -1614,7 +1644,7 @@ export component AppWindow inherits Window {
                                 focus-changed(f) => { root.proxy-focus = f; }
                             }
                             if S.cells[38].show: Lab { row: S.cells[38].row; col: S.cells[38].col; colspan: S.cells[38].span; width: root.cw(S.cells[38]); text: S.t("set.rate"); }
-                            if S.cells[39].show: Select { row: S.cells[39].row; col: S.cells[39].col; colspan: S.cells[39].span; width: root.cw(S.cells[39]); data: S.sel-rate-limit; selected(v) => { S.select("rate_limit", v); } }
+                            if S.cells[39].show: Select { a11y: S.t("set.rate"); row: S.cells[39].row; col: S.cells[39].col; colspan: S.cells[39].span; width: root.cw(S.cells[39]); data: S.sel-rate-limit; selected(v) => { S.select("rate_limit", v); } }
                         }
                     }
 
@@ -1868,7 +1898,7 @@ property <bool> stick: true;                                    property <length
                     enabled: !S.pause-dis;
                     clicked => { S.pause(); }
                 }
-                Btn {
+                main-btn := Btn {
                     text: S.main-text;
                     primary: true;
                     cancel: S.main-cancel;
@@ -2029,6 +2059,7 @@ property <bool> stick: true;                                    property <length
                         Text { text: S.t("tr.start"); font-size: 12px; color: T.text2; }
                         tr-s := TField {
                             mono: true;
+                            a11y: S.t("tr.start");
                             text <=> S.tr-start;
                             accepted => { if S.trim-apply(tr-s.text, tr-e.text) { trim-pop.close(); } }
                             init => {
@@ -2043,6 +2074,7 @@ property <bool> stick: true;                                    property <length
                         tr-e := TField {
                             mono: true;
                             placeholder: S.tr-ph;
+                            a11y: S.t("tr.end");
                             text <=> S.tr-end;
                             accepted => { if S.trim-apply(tr-s.text, tr-e.text) { trim-pop.close(); } }
                         }
@@ -2098,6 +2130,12 @@ property <bool> stick: true;                                    property <length
             border-radius: 8px;
             clip: true;
             TouchArea { }
+            // окно открылось — фокус внутрь, дальше Tab идёт по его кнопкам
+            FocusScope {
+                width: 0px;
+                height: 0px;
+                init => { self.focus(); }
+            }
             Flickable {
                 content-height: ext-lay.preferred-height;
                 ext-lay := VerticalLayout {

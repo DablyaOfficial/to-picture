@@ -2,13 +2,19 @@
 //! остановка всего дерева. Трогаем только процессы, запущенные нами, и их потомков.
 use crate::paths;
 use std::io::Read;
+use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows_sys::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::{
     BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -49,9 +55,42 @@ pub struct Output {
     pub stderr: Vec<u8>,
 }
 
+/// Привязать процесс (и всех его потомков) к программе: если она закроется или упадёт, Windows завершит и его.
+/// Иначе yt-dlp и ffmpeg остаются работать невидимо, а поставленные на паузу — висят замороженными.
+pub fn tie_to_app(child: &Child) {
+    static JOB: OnceLock<usize> = OnceLock::new();
+    let job = *JOB.get_or_init(|| unsafe {
+        let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if h.is_null() {
+            return 0;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let size = std::mem::size_of_val(&info) as u32;
+        if SetInformationJobObject(h, JobObjectExtendedLimitInformation, &info as *const _ as _, size) == 0 {
+            CloseHandle(h);
+            return 0;
+        }
+        h as usize // не закрываем: закрывает Windows при выходе из программы
+    });
+    if job != 0 {
+        // не вышло — работаем как раньше, это только подстраховка
+        unsafe { AssignProcessToJobObject(job as HANDLE, child.as_raw_handle() as HANDLE) };
+    }
+}
+
 /// subprocess.run(capture_output=True, timeout=…). По таймауту дерево процесса останавливается.
-pub fn run_quiet(args: &[String], timeout: Duration) -> std::io::Result<Output> {
+pub fn run_quiet(args: &[String], timeout: Duration) -> std::io::Result<Output> { run(args, timeout, true) }
+
+/// То же, но процесс доработает и после закрытия программы: yt-dlp -U заменяет собственный exe,
+/// обрывать его на середине нельзя.
+pub fn run_detached(args: &[String], timeout: Duration) -> std::io::Result<Output> { run(args, timeout, false) }
+
+fn run(args: &[String], timeout: Duration, tied: bool) -> std::io::Result<Output> {
     let mut child = command(args, NO_WINDOW).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    if tied {
+        tie_to_app(&child);
+    }
     let mut so = child.stdout.take().unwrap();
     let mut se = child.stderr.take().unwrap();
     let t1 = std::thread::spawn(move || {
@@ -185,7 +224,19 @@ pub fn alive(handle: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::windows::io::AsRawHandle;
+
+    #[test]
+    fn tied_to_job() {
+        use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+        let args: Vec<String> = ["cmd", "/c", "ping -n 20 127.0.0.1 >nul"].iter().map(|s| s.to_string()).collect();
+        let mut c = command(&args, NO_WINDOW).spawn().unwrap();
+        tie_to_app(&c);
+        let mut yes = 0;
+        unsafe { IsProcessInJob(c.as_raw_handle() as HANDLE, std::ptr::null_mut(), &mut yes) };
+        kill_tree(c.id());
+        let _ = c.wait();
+        assert_ne!(yes, 0);
+    }
 
     #[test]
     fn tree_suspend_kill() {

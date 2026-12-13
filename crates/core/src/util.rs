@@ -85,13 +85,18 @@ pub fn quality_tag(height: Option<u32>, fps: f64) -> String {
     }
 }
 
-/// Имя занято — добавляем _ГГГГММДД_ЧЧММСС.
+/// Имя занято — добавляем _ГГГГММДД_ЧЧММСС, а если и оно занято (два файла за одну секунду) — ещё и номер.
 pub fn unique_path(p: &Path) -> PathBuf {
     if !p.exists() {
         return p.to_path_buf();
     }
     let (stem, suffix) = stem_suffix(p);
-    p.with_file_name(format!("{stem}_{}{suffix}", local_stamp()))
+    let base = format!("{stem}_{}", local_stamp());
+    let first = p.with_file_name(format!("{base}{suffix}"));
+    if !first.exists() {
+        return first;
+    }
+    (2u32..).map(|i| p.with_file_name(format!("{base}_{i}{suffix}"))).find(|c| !c.exists()).unwrap_or(first)
 }
 
 /// (stem, suffix) как Path.stem / Path.suffix в Python (suffix с точкой или пустой).
@@ -118,9 +123,37 @@ pub fn move_file(src: &Path, dst: &Path) -> std::io::Result<()> {
     if std::fs::rename(src, dst).is_ok() {
         return Ok(());
     }
-    std::fs::copy(src, dst)?;
+    copy_then_rename(src, dst)?;
     let _ = std::fs::remove_file(src);
     Ok(())
+}
+
+/// Копия сначала пишется рядом как *.part: обрыв (нет места, вынули диск, закрыли программу)
+/// не должен оставить обрезанный файл под готовым именем.
+fn copy_then_rename(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let mut part = dst.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let r = std::fs::copy(src, &part).and_then(|_| std::fs::rename(&part, dst));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    r
+}
+
+/// Записать файл целиком или не трогать старый: сначала *.tmp рядом, потом переименование.
+pub fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    let r = std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, path));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    r
 }
 
 pub fn base_lang(code: &str) -> String {
@@ -227,5 +260,30 @@ mod tests {
         let u = unique_path(&p);
         let n = u.file_name().unwrap().to_string_lossy().into_owned();
         assert!(n.starts_with("x_") && n.ends_with(".mp4") && n.len() == "x_20250101_120000.mp4".len(), "{n}");
+        // несколько файлов с одним названием за одну секунду не затирают друг друга
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..5 {
+            let u = unique_path(&p);
+            assert!(!u.exists() && seen.insert(u.clone()), "{u:?}");
+            std::fs::write(&u, b"2").unwrap();
+        }
+    }
+
+    #[test]
+    fn safe_writes() {
+        let d = tempfile::tempdir().unwrap();
+        let (src, dst) = (d.path().join("a.mkv"), d.path().join("b.mkv"));
+        std::fs::write(&src, b"video").unwrap();
+        copy_then_rename(&src, &dst).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"video");
+        // не вышло — готового имени и .part не остаётся
+        let bad = d.path().join("c.mkv");
+        assert!(copy_then_rename(&d.path().join("missing"), &bad).is_err());
+        assert!(!bad.exists());
+        let cfg = d.path().join("new").join("config.json");
+        write_atomic(&cfg, b"1").unwrap();
+        write_atomic(&cfg, b"22").unwrap();
+        assert_eq!(std::fs::read(&cfg).unwrap(), b"22");
+        assert_eq!(std::fs::read_dir(cfg.parent().unwrap()).unwrap().count(), 1);
     }
 }

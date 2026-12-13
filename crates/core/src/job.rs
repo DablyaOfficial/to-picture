@@ -160,6 +160,7 @@ impl Ctl {
         let child = cmd.spawn();
         drop(cmd); // закрыть свои копии концов каналов, иначе чтение не закончится
         let child = child?;
+        procs::tie_to_app(&child);
         {
             let mut g = self.st.lock().unwrap();
             g.procs.insert(slot, (child.id(), child.as_raw_handle() as usize));
@@ -241,7 +242,17 @@ pub fn probe(path: &Path) -> Probe {
 fn sv(a: &[&str]) -> Vec<String> { a.iter().map(|s| s.to_string()).collect() }
 
 fn cmdline(args: &[String]) -> String {
-    args.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" ")
+    let mut proxy = false;
+    args.iter().map(|a| {
+        let a = if std::mem::replace(&mut proxy, a == "--proxy") { hide_password(a) } else { a.clone() };
+        if a.contains(' ') { format!("\"{a}\"") } else { a }
+    }).collect::<Vec<_>>().join(" ")
+}
+
+/// http://user:pass@host -> http://***@host: журнал копируют в сообщения об ошибках.
+fn hide_password(proxy: &str) -> String {
+    let (scheme, rest) = match proxy.split_once("://") { Some((s, r)) => (format!("{s}://"), r), None => (String::new(), proxy) };
+    match rest.rsplit_once('@') { Some((_, host)) => format!("{scheme}***@{host}"), None => proxy.to_string() }
 }
 
 pub(crate) struct Job {
@@ -327,7 +338,10 @@ impl Job {
         let up = &self.sh.updater;
         if !up.is_idle() {
             self.log(self.t("py.waitUpdate", &[]), LogLevel::Normal);
-            up.wait_idle(Duration::from_secs(300));
+            let t = Instant::now();
+            while !up.is_idle() && !self.ctl.is_cancelled() && t.elapsed() < Duration::from_secs(300) {
+                up.wait_idle(Duration::from_millis(250));
+            }
         }
         if self.opts.parallel == "on" && tasks.len() > 1 {
             self.run_pipeline(tasks);
@@ -603,7 +617,7 @@ impl Job {
         args.extend(self.net(task)?);
         args.push("--".into());
         args.push(task.url.clone());
-        self.log(format!("$ {}", args.join(" ")), LogLevel::Command);
+        self.log(format!("$ {}", cmdline(&args)), LogLevel::Command);
         let out = std::fs::File::create(&path)?;
         let mut cmd = procs::command(&args, procs::NO_WINDOW | procs::BELOW_NORMAL);
         cmd.stdout(out).stderr(Stdio::piped());

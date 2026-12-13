@@ -200,12 +200,14 @@ impl BrowserCookies {
         m.insert(site, netscape);
         if let Some(f) = &self.file { logins::save(f, &m); }
     }
-    /// Найти cookies для ссылки: тот же сайт, его поддомен или родительский домен.
+    /// Найти cookies для ссылки: сначала тот же сайт, потом ближайший родительский домен, потом поддомен.
     pub fn for_url(&self, url: &str) -> Option<String> {
         let key = site_key(url);
         let m = self.inner.lock().unwrap();
-        m.iter().find(|(site, _)| key == **site || key.ends_with(&format!(".{site}")) || site.ends_with(&format!(".{key}")))
-            .map(|(_, t)| t.clone())
+        if let Some(t) = m.get(&key) { return Some(t.clone()); }
+        let parent = m.iter().filter(|(site, _)| key.ends_with(&format!(".{site}"))).max_by_key(|(site, _)| site.len());
+        let child = || m.iter().filter(|(site, _)| site.ends_with(&format!(".{key}"))).min_by_key(|(site, _)| (site.len(), site.as_str()));
+        parent.or_else(child).map(|(_, t)| t.clone())
     }
 }
 
@@ -267,6 +269,23 @@ struct Running {
     handle: std::thread::JoinHandle<()>,
 }
 
+/// Временные папки старше этого остались от аварийного завершения: в них могут быть cookies и недокачанное видео.
+const STALE_TEMP: Duration = Duration::from_secs(2 * 24 * 3600);
+
+/// Удалить забытые topicture_XXXXXX и topicture_pv_XXXXXX (и только их — по точному виду имени).
+fn sweep_temp(dir: &std::path::Path, older: Duration) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(rest) = name.strip_prefix("topicture_") else { continue };
+        let id = rest.strip_prefix("pv_").unwrap_or(rest);
+        if id.len() != 6 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) { continue }
+        let Ok(md) = e.metadata() else { continue };
+        let old = md.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a >= older);
+        if md.is_dir() && old { let _ = std::fs::remove_dir_all(e.path()); }
+    }
+}
+
 /// Движок. Один на процесс; создаётся в app и живёт до закрытия окна.
 pub struct Engine {
     sink: EventSink,
@@ -277,6 +296,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(sink: EventSink) -> Arc<Engine> {
+        std::thread::spawn(|| sweep_temp(&std::env::temp_dir(), STALE_TEMP));
         let cookies = Arc::new(BrowserCookies::with_file(paths::data_dir().join(logins::FILE)));
         let sh = Arc::new(Shared {
             sink: sink.clone(),
@@ -405,4 +425,43 @@ pub fn tool_versions() -> String {
         None => parts.push("ffmpeg —".into()),
     }
     parts.join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cookies_best_match() {
+        // порядок HashMap каждый раз другой — проверяем на многих экземплярах
+        for _ in 0..50 {
+            let c = BrowserCookies::default();
+            for s in ["youtube.com", "music.youtube.com", "a.b.example.com", "example.com", "b.example.com"] {
+                c.put(s.into(), s.into());
+            }
+            let get = |u: &str| c.for_url(u).unwrap_or_default();
+            assert_eq!(get("https://www.youtube.com/watch?v=1"), "youtube.com");
+            assert_eq!(get("https://music.youtube.com/watch?v=1"), "music.youtube.com");
+            assert_eq!(get("https://x.b.example.com/"), "b.example.com");
+            assert_eq!(get("https://notyoutube.com/"), "");
+        }
+        let c = BrowserCookies::default();
+        c.put("music.youtube.com".into(), "m".into());
+        assert_eq!(c.for_url("https://youtu.be/1").as_deref(), Some("m"));
+    }
+
+    #[test]
+    fn sweep_only_ours() {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["topicture_aB3xYz", "topicture_pv_aB3xYz", "topicture_build", "topicture_notes12", "other_aB3xYz"] {
+            std::fs::create_dir(d.path().join(n)).unwrap();
+            std::fs::write(d.path().join(n).join("f"), b"1").unwrap();
+        }
+        sweep_temp(d.path(), STALE_TEMP);
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 5, "свежие папки не трогаем");
+        sweep_temp(d.path(), Duration::ZERO);
+        let mut left: Vec<String> = std::fs::read_dir(d.path()).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["other_aB3xYz", "topicture_build", "topicture_notes12"]);
+    }
 }
