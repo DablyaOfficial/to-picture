@@ -1043,13 +1043,21 @@ impl Job {
         self.ffmpeg(task, &args, dest, dur, frames)
     }
 
+    /// dest — последний аргумент args. Пишем в «имя.part.mp4» и переименовываем готовое: если программа упадёт
+    /// посреди перекодирования, под настоящим именем не останется битый файл.
     fn ffmpeg(&self, task: &Task, args: &[String], dest: &Path, dur: Option<f64>, frames: Option<u64>) -> R<()> {
+        let (stem, suffix) = stem_suffix(dest);
+        let part = &dest.with_file_name(format!("{stem}.part{suffix}"));
+        let mut args = args.to_vec();
+        if let Some(last) = args.last_mut() {
+            *last = part.to_string_lossy().into_owned();
+        }
         let t0 = Instant::now();
         let (mut frame, mut speed): (u64, Option<f64>) = (0, None);
         let mut errors: Vec<String> = vec![];
         let idx = task.index;
         let dur = dur.filter(|d| *d != 0.0);
-        let code = self.run_proc(args, |line| {
+        let code = self.run_proc(&args, |line| {
             let Some((k, v)) = line.split_once('=').filter(|(k, _)| !k.contains(' ')) else {
                 errors.push(line.to_string());
                 self.log(line, LogLevel::Error);
@@ -1079,15 +1087,16 @@ impl Job {
         }, "tc");
         // отмена: недописанный файл не оставляем в папке пользователя (Python оставлял)
         if let Err(JobError::Cancelled) = code {
-            let _ = std::fs::remove_file(dest);
+            let _ = std::fs::remove_file(part);
         }
         let code = code?;
-        let size = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+        let size = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
         if code != 0 || size == 0 {
-            let _ = std::fs::remove_file(dest);
+            let _ = std::fs::remove_file(part);
             let tail = errors.last().map(|e| format!(": {e}")).unwrap_or_else(|| ".".into());
             return Err(JobError::Ffmpeg(self.t("py.ffmpegFail", &[]) + &tail));
         }
+        std::fs::rename(part, dest)?;
         self.emit(Event::StageDone { index: idx, stage: Stage::Transcode, size, elapsed: t0.elapsed().as_secs_f64(), merged: false });
         Ok(())
     }
