@@ -1,5 +1,6 @@
 # Builds the installer and the portable zip on GitHub.
 #   tag v1.2.3      builds and puts the files into a draft release; a person publishes it
+#                   (the text comes from installer/release-notes.md)
 #   manual run      builds only, the files are in the run's artifacts
 #   pull request    builds only, when the build itself is changed
 name: Release build
@@ -60,6 +61,8 @@ jobs:
         run: |
           $sums = Get-ChildItem ToPicture-Setup.exe, ToPicture-Portable.zip | ForEach-Object { "$((Get-FileHash $_).Hash.ToLower())  $($_.Name)" }
           $sums | Set-Content SHA256SUMS.txt
+          Copy-Item ../release-notes.md notes.md
+          (@('', '<details><summary>SHA-256</summary>', '', '```') + $sums + @('```', '</details>')) | Add-Content notes.md
           (@('```') + $sums + '```') | Add-Content $env:GITHUB_STEP_SUMMARY
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -69,6 +72,7 @@ jobs:
             installer/output/ToPicture-Setup.exe
             installer/output/ToPicture-Portable.zip
             installer/output/SHA256SUMS.txt
+            installer/output/notes.md
           if-no-files-found: error
 
   draft:
@@ -86,5 +90,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft
-          --title "To Picture ${GITHUB_REF_NAME#v}" --generate-notes
+          --title "To Picture ${GITHUB_REF_NAME#v}" --notes-file notes.md
           ToPicture-Setup.exe ToPicture-Portable.zip SHA256SUMS.txt
