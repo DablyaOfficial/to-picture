@@ -102,6 +102,7 @@ Source: "payload\bin\*"; DestDir: "{app}\bin"; Excludes: "yt-dlp.exe"; Flags: ig
 Source: "payload\bin\yt-dlp.exe"; DestDir: "{app}\bin"; Flags: onlyifdoesntexist
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\licenses\GPL-3.0.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; папка расширения ставится всегда: подключить его можно и позже (меню ⋯ → Расширение для браузера)
 Source: "..\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
 

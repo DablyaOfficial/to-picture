@@ -87,7 +87,7 @@ Usually YouTube changed something and yt-dlp needs an update. The app updates it
 
 ## Build from source
 
-You'll need [Rust](https://rustup.rs) with Visual Studio C++ Build Tools, [Inno Setup 6/7](https://jrsoftware.org/isdl.php), plus `yt-dlp.exe` and ffmpeg ([yt-dlp build](https://github.com/yt-dlp/FFmpeg-Builds/releases), `win64-gpl-shared`) in `installer/payload/bin`.
+You'll need [Rust](https://rustup.rs) with Visual Studio C++ Build Tools, [Inno Setup 6/7](https://jrsoftware.org/isdl.php), plus `yt-dlp.exe` and ffmpeg ([yt-dlp build](https://github.com/yt-dlp/FFmpeg-Builds/releases), `win64-gpl-shared`) in `installer/payload/bin` (`installer/get_tools.ps1` downloads them).
 
 ```bat
 cargo run -p topicture      :: run from source
@@ -100,8 +100,12 @@ Written in Rust. Window — [`crates/app`](crates/app) (native UI on [Slint](htt
 
 **Translations:** each language is one JSON file in `ui/locales/` (`en.json` is the reference). To add a language, copy `en.json`, translate the values and open a pull request.
 
+## Privacy and code signing
+
+No accounts, ads or analytics; the [privacy policy](PRIVACY.md) lists what the app connects to and what it stores. Releases are not signed yet: see the [code signing policy](CODE_SIGNING.md).
+
 ## Licenses
 
-To Picture — [MIT](LICENSE). Bundled: [ffmpeg](https://ffmpeg.org) (GPL), [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense; the bundled exe is GPL-3.0-or-later) — details and source links in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Frames in the screenshots — Blender Studio, CC BY 4.0.
+To Picture's source code — [MIT](LICENSE). The ready-made app includes [Slint](https://slint.dev) under GPL-3.0, so it is distributed under [GPL-3.0](licenses/GPL-3.0.txt). Bundled: [ffmpeg](https://ffmpeg.org) (GPL), [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense; the bundled exe is GPL-3.0-or-later) — details and source links in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Frames in the screenshots — Blender Studio, CC BY 4.0.
 
 Only download what you have the rights to, and follow YouTube's terms.

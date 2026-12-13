@@ -87,7 +87,7 @@ H.264, если не уверены: такой файл открывается 
 
 ## Сборка из исходников
 
-Нужны [Rust](https://rustup.rs) с Visual Studio C++ Build Tools, [Inno Setup 6/7](https://jrsoftware.org/isdl.php), а также `yt-dlp.exe` и ffmpeg ([сборка yt-dlp](https://github.com/yt-dlp/FFmpeg-Builds/releases), `win64-gpl-shared`) в папке `installer/payload/bin`.
+Нужны [Rust](https://rustup.rs) с Visual Studio C++ Build Tools, [Inno Setup 6/7](https://jrsoftware.org/isdl.php), а также `yt-dlp.exe` и ffmpeg ([сборка yt-dlp](https://github.com/yt-dlp/FFmpeg-Builds/releases), `win64-gpl-shared`) в папке `installer/payload/bin` (их скачивает `installer/get_tools.ps1`).
 
 ```bat
 cargo run -p topicture      :: запуск из исходников
@@ -100,8 +100,12 @@ build_installer.bat         :: exe, установщик и portable zip — в 
 
 **Переводы:** каждый язык — один JSON-файл в `ui/locales/` (образец — `en.json`). Чтобы добавить язык, скопируйте `en.json`, переведите значения и пришлите pull request.
 
+## Конфиденциальность и подпись
+
+Без аккаунтов, рекламы и аналитики. В [политике конфиденциальности](PRIVACY.md) перечислено, к чему программа подключается и что хранит. Выпуски пока не подписаны: см. [политику подписи кода](CODE_SIGNING.md). Оба документа на английском.
+
 ## Лицензии
 
-To Picture — [MIT](LICENSE). В комплекте: [ffmpeg](https://ffmpeg.org) (GPL), [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense; сам exe в комплекте — GPL-3.0-or-later) — подробности и ссылки на исходники в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Кадры на скриншотах — Blender Studio, CC BY 4.0.
+Исходный код To Picture — [MIT](LICENSE). В готовую программу входит [Slint](https://slint.dev) по GPL-3.0, поэтому она распространяется по [GPL-3.0](licenses/GPL-3.0.txt). В комплекте: [ffmpeg](https://ffmpeg.org) (GPL), [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense; сам exe в комплекте — GPL-3.0-or-later) — подробности и ссылки на исходники в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Кадры на скриншотах — Blender Studio, CC BY 4.0.
 
 Скачивайте только то, на что у вас есть права, и соблюдайте условия YouTube.
