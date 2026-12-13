@@ -1332,7 +1332,7 @@ impl App {
 
     fn render_app_menu(&self) {
         let v = format!("{}{}", APP_VERSION, if self.portable { " portable" } else { "" });
-        let cur_lang = if self.s.lang == "auto" { self.trp("menu.langAuto", &[("name", &self.lang_native(&self.sys_lang))]) } else { self.lang_native(&self.s.lang) };
+        let cur_lang = self.lang_native(if self.s.lang == "auto" { &self.sys_lang } else { &self.s.lang });
         let mut items = vec![MItem { kind: 1, label: ss(self.tr("menu.theme")), ..Default::default() }];
         for x in self.opts("theme") {
             items.push(MItem { kind: 0, id: ss(format!("theme:{}", x.v)), label: ss(&x.l), sel: self.s.theme == x.v, ..Default::default() });
@@ -1391,8 +1391,7 @@ impl App {
         self.render_all();
         // строки прогресса и превью пересобираются на новом языке
         if let Some((_, d)) = self.shown.clone() { self.render_preview(&d); }
-        else if let Some(u) = self.shown_url.clone() { self.render_preview_state_loading(&u); }
-        else { self.render_preview_state_empty(); }
+        else { let (u, edit) = (self.shown_url.take(), !self.list_mode); self.show_preview_for(u, edit); }
     }
 
     // ------------------------------------------------------------ расширение
@@ -1901,8 +1900,17 @@ impl App {
         self.update_buttons();
         self.render_app_menu();
         self.shown_url = None;
-        let last = self.src_urls.last().cloned();
-        self.show_preview_for(last, false);
+        // ссылки, присланные расширением во время загрузки: показываем их, чтобы «Скачать» взяло именно их.
+        // Если что-то не скачалось, прежние ссылки тоже остаются в списке.
+        let added: Vec<String> = self.valid_urls().into_iter().filter(|u| !self.src_urls.contains(u)).collect();
+        if added.is_empty() {
+            let last = self.src_urls.last().cloned();
+            self.show_preview_for(last, false);
+        } else {
+            if failed == 0 && !cancelled { self.set_text(added.join("\n") + "\n"); }
+            self.set_list_mode(false);
+            self.on_list_changed();
+        }
     }
 
     fn render_result(&self) {
@@ -2074,6 +2082,11 @@ impl App {
     }
 
     pub fn closing(&mut self) {
+        // настройка, изменённая только что, ещё ждёт отложенной записи
+        if self.save_timer.running() {
+            self.save_timer.stop();
+            self.be.save_settings(&self.s);
+        }
         self.be.stop_ipc();
         self.be.shutdown();
     }
@@ -2109,6 +2122,8 @@ fn wire(ui: &AppWindow) {
     s.on_paste(|| with_app(|a| { if a.running { return; } let t = get_clipboard(); a.append_text(&t); }));
     s.on_key_paste(|| with_app(|a| { if a.running { return; } let t = get_clipboard(); a.append_text(&t); }));
     s.on_clear(|| with_app(|a| {
+        // список очистили, пока загрузка ещё готовится, — запускать её уже не нужно
+        if a.preparing { a.preparing = false; a.prep_urls.clear(); }
         if a.list_mode { a.set_list_mode(false); }
         a.set_text(String::new());
         a.on_list_changed();

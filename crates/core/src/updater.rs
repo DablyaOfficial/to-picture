@@ -45,8 +45,7 @@ impl Updater {
             return false;
         }
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut state = settings::load_state();
-        let last = state.get("ytdlp_checked").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let last = settings::load_state().get("ytdlp_checked").and_then(|v| v.as_f64()).unwrap_or(0.0);
         if !force && now() - last < UPDATE_EVERY {
             return false;
         }
@@ -56,9 +55,16 @@ impl Updater {
         log(crate::i18n::tr(&lang, "py.updCheck", &[]), LogLevel::Normal);
         let exe = own_ytdlp().to_string_lossy().into_owned();
         let res = (|| -> std::io::Result<bool> {
-            let r = procs::run_quiet(&[exe.clone(), "-U".into()], Duration::from_secs(240))?;
+            let mut args = vec![exe.clone(), "-U".into()];
+            let proxy = settings::Settings::load().proxy.trim().to_string();
+            if !proxy.is_empty() {
+                args.extend(["--proxy".into(), proxy]);
+            }
+            let r = procs::run_detached(&args, Duration::from_secs(240))?;
             let mut out = String::from_utf8_lossy(&r.stdout).into_owned();
             out.push_str(&String::from_utf8_lossy(&r.stderr));
+            // отметки могли измениться, пока шло обновление, — читаем заново
+            let mut state = settings::load_state();
             state.insert("ytdlp_checked".into(), serde_json::json!(now()));
             settings::save_state(&state);
             let updated = out.contains("Updated yt-dlp to");

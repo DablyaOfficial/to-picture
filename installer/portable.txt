@@ -2,15 +2,14 @@ To Picture — portable version
 ==============================
 
 While this file sits next to "To Picture.exe", the app runs in portable mode:
-settings and service files are kept in the "data" folder next to it, and nothing is
-written to the system (AppData, registry). The folder can be moved to a USB stick
-or another computer.
+settings and service files are kept in the "data" folder next to it, not in AppData.
+The folder can be moved to a USB stick or another computer. The registry is used only if
+you connect the browser extension: the link to this copy of the app is stored there.
 
 yt-dlp and ffmpeg are in the "bin" folder. yt-dlp updates itself once a day, so the
 folder must be writable.
 
-Requires Windows 10/11 x64 with Microsoft WebView2 (built into Windows 11; for
-Windows 10: https://developer.microsoft.com/microsoft-edge/webview2/).
+Requires Windows 10/11 x64.
 
 To uninstall, just delete the folder.
 
@@ -21,13 +20,13 @@ To Picture — портативная версия
 ================================
 
 Пока этот файл лежит рядом с "To Picture.exe", программа работает в портативном режиме:
-настройки и служебные файлы хранятся в папке "data" рядом с программой, в системе
-(AppData, реестр) ничего не остаётся. Папку можно переносить на флешку или другой компьютер.
+настройки и служебные файлы хранятся в папке "data" рядом с программой, а не в AppData.
+Папку можно переносить на флешку или другой компьютер. В реестр программа пишет, только если
+подключить расширение для браузера: там хранится связь с этой копией программы.
 
 yt-dlp и ffmpeg лежат в папке "bin". yt-dlp обновляется сам раз в сутки — для этого папка
 должна быть доступна для записи.
 
-Нужен Windows 10/11 x64 с Microsoft WebView2 (в Windows 11 он уже есть; для Windows 10:
-https://developer.microsoft.com/microsoft-edge/webview2/).
+Нужен Windows 10/11 x64.
 
 Удаление — просто удалить папку.

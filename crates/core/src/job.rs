@@ -3,7 +3,7 @@
 use crate::encode::{self, Gpu, audio_out};
 use crate::errors::{friendly_error, http403, login_re, outdated_re};
 use crate::media::{AudioRule, Track, audio_tracks, is_audio_only, official_subs, pick_audio, pick_subs, select_video, video_formats};
-use crate::net::net_args;
+use crate::net::{net_args, with_firefox};
 use crate::preview::{INFO_CACHE_TTL, ThumbFetch, preview_data};
 use crate::procs;
 use crate::util::{Trim, base_lang, iso3, move_file, num_str, quality_tag, stem_suffix, trim_duration, trim_in, trim_out, trim_tag, unique_path};
@@ -71,11 +71,13 @@ pub(crate) struct Task {
     srt_saved: Vec<String>,
     /// повтор со входом из браузера (cookies от расширения)
     browser: bool,
+    /// вход из Firefox (запасной путь, когда сайт просит вход)
+    firefox: bool,
 }
 
 impl Task {
     pub fn new(index: usize, url: String, folder: String, prefix: String, trim: Option<Trim>, audio: Option<AudioRule>) -> Task {
-        Task { index, url, folder, prefix, trim, audio, tmp: None, info_path: None, audio_mode: false, srt_saved: vec![], browser: false }
+        Task { index, url, folder, prefix, trim, audio, tmp: None, info_path: None, audio_mode: false, srt_saved: vec![], browser: false, firefox: false }
     }
     fn tmp(&self) -> &Path { self.tmp.as_ref().map(|t| t.path()).expect("task tmp") }
     fn cleanup(&mut self) { self.tmp = None; }
@@ -158,6 +160,7 @@ impl Ctl {
         let child = cmd.spawn();
         drop(cmd); // закрыть свои копии концов каналов, иначе чтение не закончится
         let child = child?;
+        procs::tie_to_app(&child);
         {
             let mut g = self.st.lock().unwrap();
             g.procs.insert(slot, (child.id(), child.as_raw_handle() as usize));
@@ -239,7 +242,17 @@ pub fn probe(path: &Path) -> Probe {
 fn sv(a: &[&str]) -> Vec<String> { a.iter().map(|s| s.to_string()).collect() }
 
 fn cmdline(args: &[String]) -> String {
-    args.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" ")
+    let mut proxy = false;
+    args.iter().map(|a| {
+        let a = if std::mem::replace(&mut proxy, a == "--proxy") { hide_password(a) } else { a.clone() };
+        if a.contains(' ') { format!("\"{a}\"") } else { a }
+    }).collect::<Vec<_>>().join(" ")
+}
+
+/// http://user:pass@host -> http://***@host: журнал копируют в сообщения об ошибках.
+fn hide_password(proxy: &str) -> String {
+    let (scheme, rest) = match proxy.split_once("://") { Some((s, r)) => (format!("{s}://"), r), None => (String::new(), proxy) };
+    match rest.rsplit_once('@') { Some((_, host)) => format!("{scheme}***@{host}"), None => proxy.to_string() }
 }
 
 pub(crate) struct Job {
@@ -313,7 +326,9 @@ impl Job {
 
     fn net(&self, task: &Task) -> R<Vec<String>> {
         let bc = if task.browser { self.sh.cookies.for_url(&task.url) } else { None };
-        net_args(&self.opts, Some(task.tmp()), bc.as_deref())
+        let ff;
+        let opts = if task.firefox { ff = with_firefox(&self.opts); &ff } else { &self.opts };
+        net_args(opts, Some(task.tmp()), bc.as_deref())
             .map_err(|_| JobError::Download { msg: self.t("py.err.cookieNoFile", &[]), raw: "cookies file missing".into() })
     }
 
@@ -323,7 +338,10 @@ impl Job {
         let up = &self.sh.updater;
         if !up.is_idle() {
             self.log(self.t("py.waitUpdate", &[]), LogLevel::Normal);
-            up.wait_idle(Duration::from_secs(300));
+            let t = Instant::now();
+            while !up.is_idle() && !self.ctl.is_cancelled() && t.elapsed() < Duration::from_secs(300) {
+                up.wait_idle(Duration::from_millis(250));
+            }
         }
         if self.opts.parallel == "on" && tasks.len() > 1 {
             self.run_pipeline(tasks);
@@ -433,22 +451,34 @@ impl Job {
     fn drop_cache(&self, url: &str) { self.sh.info_cache.lock().unwrap().remove(url); }
 
     fn attempt(&self, task: &mut Task) -> R<Prep> {
-        match self.attempt_inner(task) {
-            Err(JobError::Download { msg, raw }) => {
-                // сайт требует вход, а в параметрах он не настроен — пробуем cookies, присланные расширением
-                if task.browser || self.opts.cookies != "off" || !login_re().is_match(&raw)
-                    || self.sh.cookies.for_url(&task.url).is_none()
-                {
-                    return Err(JobError::Download { msg, raw });
-                }
-                self.log(self.t("py.browserLogin", &[]), LogLevel::Normal);
-                task.cleanup();
-                task.browser = true;
-                self.drop_cache(&task.url);
-                self.attempt_inner(task)
-            }
-            r => r,
+        let mut r = self.attempt_inner(task);
+        // сайт требует вход (или YouTube — «вы не робот»), а в параметрах вход не настроен:
+        // сначала cookies, присланные расширением, потом — вход из Firefox, если он есть
+        if self.opts.cookies != "off" {
+            return r;
         }
+        let first = match &r { Err(JobError::Download { msg, raw }) => (msg.clone(), raw.clone()), _ => return r };
+        if !task.browser && login_re().is_match(&first.1) && self.sh.cookies.for_url(&task.url).is_some() {
+            self.log(self.t("py.browserLogin", &[]), LogLevel::Normal);
+            task.cleanup();
+            task.browser = true;
+            self.drop_cache(&task.url);
+            r = self.attempt_inner(task);
+        }
+        let still_login = matches!(&r, Err(JobError::Download { raw, .. }) if login_re().is_match(raw));
+        if still_login && !task.firefox && crate::net::firefox_available() {
+            self.log(self.t("py.browserLogin", &[]), LogLevel::Normal);
+            task.cleanup();
+            task.browser = false;
+            task.firefox = true;
+            self.drop_cache(&task.url);
+            r = self.attempt_inner(task);
+            // Firefox не помог (нет cookies, база занята…) — показываем исходную ошибку, она понятнее
+            if matches!(&r, Err(JobError::Download { raw, .. }) if !login_re().is_match(raw)) {
+                return Err(JobError::Download { msg: first.0, raw: first.1 });
+            }
+        }
+        r
     }
 
     fn attempt_inner(&self, task: &mut Task) -> R<Prep> {
@@ -570,11 +600,14 @@ impl Job {
         // данные уже получены для превью — используем их: меньше запросов к сайту (TikTok за частые даёт 403)
         let cached = {
             let c = self.sh.info_cache.lock().unwrap();
-            c.get(&task.url).filter(|e| e.at.elapsed() < INFO_CACHE_TTL).map(|e| (e.json.clone(), e.browser))
+            c.get(&task.url).filter(|e| e.at.elapsed() < INFO_CACHE_TTL).map(|e| (e.json.clone(), e.browser, e.firefox))
         };
-        if let Some((json, browser)) = cached {
+        if let Some((json, browser, firefox)) = cached {
             if browser {
                 task.browser = true; // превью получено со входом из браузера — и качаем так же
+            }
+            if firefox {
+                task.firefox = true;
             }
             std::fs::write(&path, &json)?;
             task.info_path = Some(path);
@@ -584,7 +617,7 @@ impl Job {
         args.extend(self.net(task)?);
         args.push("--".into());
         args.push(task.url.clone());
-        self.log(format!("$ {}", args.join(" ")), LogLevel::Command);
+        self.log(format!("$ {}", cmdline(&args)), LogLevel::Command);
         let out = std::fs::File::create(&path)?;
         let mut cmd = procs::command(&args, procs::NO_WINDOW | procs::BELOW_NORMAL);
         cmd.stdout(out).stderr(Stdio::piped());
@@ -1010,13 +1043,21 @@ impl Job {
         self.ffmpeg(task, &args, dest, dur, frames)
     }
 
+    /// dest — последний аргумент args. Пишем в «имя.part.mp4» и переименовываем готовое: если программа упадёт
+    /// посреди перекодирования, под настоящим именем не останется битый файл.
     fn ffmpeg(&self, task: &Task, args: &[String], dest: &Path, dur: Option<f64>, frames: Option<u64>) -> R<()> {
+        let (stem, suffix) = stem_suffix(dest);
+        let part = &dest.with_file_name(format!("{stem}.part{suffix}"));
+        let mut args = args.to_vec();
+        if let Some(last) = args.last_mut() {
+            *last = part.to_string_lossy().into_owned();
+        }
         let t0 = Instant::now();
         let (mut frame, mut speed): (u64, Option<f64>) = (0, None);
         let mut errors: Vec<String> = vec![];
         let idx = task.index;
         let dur = dur.filter(|d| *d != 0.0);
-        let code = self.run_proc(args, |line| {
+        let code = self.run_proc(&args, |line| {
             let Some((k, v)) = line.split_once('=').filter(|(k, _)| !k.contains(' ')) else {
                 errors.push(line.to_string());
                 self.log(line, LogLevel::Error);
@@ -1046,15 +1087,16 @@ impl Job {
         }, "tc");
         // отмена: недописанный файл не оставляем в папке пользователя (Python оставлял)
         if let Err(JobError::Cancelled) = code {
-            let _ = std::fs::remove_file(dest);
+            let _ = std::fs::remove_file(part);
         }
         let code = code?;
-        let size = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+        let size = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
         if code != 0 || size == 0 {
-            let _ = std::fs::remove_file(dest);
+            let _ = std::fs::remove_file(part);
             let tail = errors.last().map(|e| format!(": {e}")).unwrap_or_else(|| ".".into());
             return Err(JobError::Ffmpeg(self.t("py.ffmpegFail", &[]) + &tail));
         }
+        std::fs::rename(part, dest)?;
         self.emit(Event::StageDone { index: idx, stage: Stage::Transcode, size, elapsed: t0.elapsed().as_secs_f64(), merged: false });
         Ok(())
     }

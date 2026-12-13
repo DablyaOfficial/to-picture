@@ -42,6 +42,21 @@ pub fn net_args(o: &Settings, tmpdir: Option<&Path>, browser: Option<&str>) -> R
     Ok(a)
 }
 
+/// Есть ли профиль Firefox с cookies — тогда при «нужен вход» / «вы не робот» можно попробовать
+/// --cookies-from-browser firefox сам, без настройки. Chrome/Edge так не получится: их cookies
+/// зашифрованы привязкой к браузеру, и yt-dlp их не читает.
+pub fn firefox_available() -> bool {
+    let profiles = crate::paths::appdata().join("Mozilla").join("Firefox").join("Profiles");
+    std::fs::read_dir(profiles).map(|rd| rd.flatten().any(|e| e.path().join("cookies.sqlite").is_file())).unwrap_or(false)
+}
+
+/// Те же параметры, но вход — из Firefox (запасной путь, когда сайт требует вход).
+pub fn with_firefox(o: &Settings) -> Settings {
+    let mut s = o.clone();
+    s.cookies = "firefox".into();
+    s
+}
+
 /// Список cookies от расширения (JSON chrome.cookies) -> cookies.txt, который понимает yt-dlp.
 pub fn netscape_cookies(cookies: &[serde_json::Value]) -> String {
     let mut lines = vec!["# Netscape HTTP Cookie File".to_string()];

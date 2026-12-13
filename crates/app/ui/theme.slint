@@ -12,7 +12,10 @@ export global T {
     out property <color> pressed: dark ? #2A2A29 : #E1E1DD;
     out property <color> text: dark ? #ECECEA : #1C1C1A;
     out property <color> text2: dark ? #A6A6A2 : #5C5C58;
-    out property <color> text3: dark ? #7A7A76 : #868681;
+    // подписи и подсказки: контраст с любым фоном окна не ниже 4.5:1
+    out property <color> text3: dark ? #9C9C97 : #686864;
+    // недоступные кнопки и поля — намеренно бледнее
+    out property <color> disabled: dark ? #7A7A76 : #868681;
     out property <color> track: dark ? #363634 : #E0E0DC;
     out property <color> done: dark ? #6A6A66 : #9A9A95;
     out property <color> accent: dark ? #E8894F : #B4501E;

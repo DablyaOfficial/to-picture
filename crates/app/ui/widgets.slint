@@ -68,6 +68,32 @@ export component Check inherits Path {
     fill: transparent;
 }
 
+// Нажатие с клавиатуры: Tab — перейти к кнопке, Enter или пробел — нажать.
+// Нулевая ширина — чтобы щелчок мышью фокус не забирал.
+component KeyPress inherits FocusScope {
+    callback pressed();
+    x: 0px;
+    width: 0px;
+    key-pressed(e) => {
+        if e.text == " " || e.text == Key.Return {
+            if !e.repeat { root.pressed(); }
+            return accept;
+        }
+        reject
+    }
+}
+
+// Рамка вокруг элемента, выбранного клавиатурой
+export component FocusRing inherits Rectangle {
+    x: 0px;
+    y: 0px;
+    width: 100%;
+    height: 100%;
+    border-radius: 4px;
+    border-width: 2px;
+    border-color: T.focus;
+}
+
 // .btn / .btn.primary / .btn.primary.cancel
 export component Btn inherits Rectangle {
     horizontal-stretch: 0;
@@ -78,6 +104,7 @@ export component Btn inherits Rectangle {
     in property <string> tip;
     in property <length> h: 32px;
     callback clicked();
+    out property <bool> focused: fs.has-focus;
     property <bool> acc: primary && !cancel;
     // зависимость от text явная: иначе после смены языка ширина не пересчитывалась
     min-width: max(primary ? 128px : 0px, max(lbl.preferred-width, Measure.text-w(root.text, 13px, primary ? 600 : 400)) + 30px);
@@ -96,7 +123,7 @@ export component Btn inherits Rectangle {
         height: parent.height;
         text: root.text;
         font-weight: root.primary ? 600 : 400;
-        color: !root.enabled ? T.text3 : root.acc ? T.on-accent : T.text;
+        color: !root.enabled ? T.disabled : root.acc ? T.on-accent : T.text;
         vertical-alignment: center;
         horizontal-alignment: center;
     }
@@ -105,6 +132,15 @@ export component Btn inherits Rectangle {
         enabled: root.enabled;
         clicked => { root.clicked(); }
     }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    fs := KeyPress {
+        enabled: root.enabled;
+        pressed => { root.clicked(); }
+    }
+    if fs.has-focus: FocusRing { }
 }
 
 // .tbtn — плоская кнопка 24 px
@@ -129,7 +165,7 @@ export component TBtn inherits Rectangle {
         text: root.text;
         font-size: root.font-size;
         font-weight: root.bold ? 600 : 400;
-        color: root.enabled ? root.fg : T.text3;
+        color: root.enabled ? root.fg : T.disabled;
         vertical-alignment: center;
         horizontal-alignment: center;
     }
@@ -138,6 +174,15 @@ export component TBtn inherits Rectangle {
         enabled: root.enabled;
         clicked => { root.clicked(); }
     }
+    accessible-role: button;
+    accessible-label: root.text != "" ? root.text : root.tip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    fs := KeyPress {
+        enabled: root.enabled;
+        pressed => { root.clicked(); }
+    }
+    if fs.has-focus: FocusRing { }
 }
 
 // .mbtn — кнопка-меню внутри карточки превью (подпись + маленькая стрелка)
@@ -177,6 +222,15 @@ export component MBtn inherits Rectangle {
         enabled: root.enabled;
         clicked => { root.clicked(); }
     }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    fs := KeyPress {
+        enabled: root.enabled;
+        pressed => { root.clicked(); }
+    }
+    if fs.has-focus: FocusRing { }
 }
 
 // .field — поле только для чтения (путь к папке)
@@ -241,7 +295,7 @@ export component MenuRow inherits Rectangle {
             text: root.label;
             font-family: root.font != "" ? root.font : T.sans;
             vertical-alignment: center;
-            color: root.dis ? T.text3 : T.text;
+            color: root.dis ? T.disabled : T.text;
             horizontal-stretch: 0;
         }
         if root.hint != "": Text {
@@ -295,6 +349,11 @@ export component Select inherits Rectangle {
     property <length> menu-h: 8px + n-seps * 9px + (n-items - n-seps) * 32px;
     property <int> n-seps: data.nseps;
     property <bool> enabled: !data.dis;
+    in property <string> a11y;
+    accessible-role: combobox;
+    accessible-label: root.a11y;
+    accessible-value: root.data.label;
+    accessible-enabled: root.enabled;
     height: 32px;
     min-width: 0px;
     preferred-width: 0px;
@@ -309,14 +368,14 @@ export component Select inherits Rectangle {
         Text {
             text: root.data.label;
             vertical-alignment: center;
-            color: root.enabled ? T.text : T.text3;
+            color: root.enabled ? T.text : T.disabled;
             horizontal-stretch: 0;
             min-width: self.preferred-width;
         }
         Text {
             text: root.data.hint;
             font-size: 12px;
-            color: T.text3;
+            color: root.enabled ? T.text3 : T.disabled;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;
@@ -350,7 +409,7 @@ export component Select inherits Rectangle {
     fs := FocusScope {
         enabled: root.enabled;
         key-pressed(e) => {
-            if e.text == Key.F4 || (e.modifiers.alt && e.text == Key.DownArrow) {
+            if e.text == Key.F4 || e.text == " " || e.text == Key.Return || (e.modifiers.alt && e.text == Key.DownArrow) {
                 root.hl = root.data.idx;
                 menu.show();
                 return accept;
@@ -462,6 +521,7 @@ export component TField inherits Rectangle {
     public function focus-input() { ti.focus(); }
     callback focus-changed(bool);
     public function select-all() { ti.select-all(); }
+    in property <string> a11y;
     height: 32px;
     min-width: 0px;
     preferred-width: 0px;
@@ -497,7 +557,8 @@ export component TField inherits Rectangle {
             height: parent.height;
             vertical-alignment: center;
             enabled: root.enabled;
-            color: root.enabled ? T.text : T.text3;
+            accessible-label: root.a11y != "" ? root.a11y : root.placeholder;
+            color: root.enabled ? T.text : T.disabled;
             selection-background-color: T.dark ? #4D6E99 : #B8D2F0;
             selection-foreground-color: T.text;
             font-family: root.mono ? T.mono : T.sans;

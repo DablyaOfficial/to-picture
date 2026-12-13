@@ -12,5 +12,8 @@ data/
 portable.txt
 !installer/portable.txt
 
+# посторонние архивы, лежащие рядом с проектом
+docs/gacha-project-archive*
+
 # Rust
 target/
